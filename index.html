@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>City Racing Top-Down</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b1120;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+  </style>
+</head>
+<body>
+  <!-- Основной холст игры -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Верхний HUD во время заезда -->
+  <div id="hudTop" class="fixed top-3 left-3 right-3 z-20 hidden flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass rounded-2xl px-4 py-2 flex items-center gap-4 pointer-events-auto">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Очки</div>
+        <div id="hudScore" class="text-lg font-extrabold text-amber-400">0</div>
+      </div>
+      <div class="h-7 w-px bg-slate-700"></div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Розыск</div>
+        <div id="hudWanted" class="text-lg font-extrabold tracking-widest text-rose-400">☆☆☆</div>
+      </div>
+      <div class="h-7 w-px bg-slate-700"></div>
+      <div class="w-28 sm:w-36">
+        <div class="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+          <span>Состояние</span>
+          <span id="hudHpText">100%</span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div id="hudHpBar" class="h-full bg-emerald-400 transition-all duration-150" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass rounded-2xl px-3 py-2 flex items-center gap-2 pointer-events-auto">
+      <button id="btnGearbox" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold border border-slate-600 transition">
+        КПП: АВТО (Z)
+      </button>
+      <button id="btnPause" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition">
+        Пауза (P)
+      </button>
+    </div>
+  </div>
+
+  <!-- Нижний HUD: спидометр, передача и мобильное управление -->
+  <div id="hudBottom" class="fixed bottom-3 left-3 right-3 z-20 hidden items-end justify-between gap-3 pointer-events-none">
+    <div class="glass rounded-2xl px-4 py-2.5 flex items-center gap-4 pointer-events-auto">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Скорость</div>
+        <div class="flex items-baseline gap-1">
+          <span id="hudSpeed" class="text-2xl font-extrabold text-white">0</span>
+          <span class="text-xs text-slate-400">км/ч</span>
+        </div>
+      </div>
+      <div class="h-8 w-px bg-slate-700"></div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider text-slate-400">Передача</div>
+        <div id="hudGear" class="text-xl font-extrabold text-sky-400">D</div>
+      </div>
+      <div class="flex flex-col gap-1">
+        <button id="btnGearUp" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold">I +</button>
+        <button id="btnGearDown" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold">K -</button>
+      </div>
+    </div>
+
+    <!-- Сенсорные кнопки для тач-экранов -->
+    <div class="flex md:hidden items-center gap-2 pointer-events-auto">
+      <button data-touch="left" class="w-12 h-12 rounded-2xl glass font-bold text-lg active:bg-sky-500/40">◀</button>
+      <button data-touch="right" class="w-12 h-12 rounded-2xl glass font-bold text-lg active:bg-sky-500/40">▶</button>
+      <button data-touch="brake" class="w-12 h-12 rounded-2xl glass font-bold text-xs text-rose-300 active:bg-rose-500/40">ТОРМ</button>
+      <button data-touch="gas" class="w-14 h-12 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs active:bg-emerald-400">ГАЗ</button>
+    </div>
+
+    <!-- Мини-радар -->
+    <div class="glass rounded-2xl p-1.5 pointer-events-auto">
+      <canvas id="radarCanvas" width="128" height="128" class="w-24 h-24 sm:w-32 sm:h-32 rounded-xl"></canvas>
+    </div>
+  </div>
+
+  <!-- Главное меню -->
+  <div id="menuOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="glass rounded-3xl max-w-3xl w-full p-6 sm:p-8 shadow-2xl">
+      <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+        <div>
+          <span class="inline-block px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-bold mb-2">
+            Городской заезд • Мосты и полиция
+          </span>
+          <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight">City Racing Top-Down</h1>
+          <p class="text-slate-300 text-sm mt-1">
+            Ездите по дорогам и мостам, не вылетайте в реку, уходите от полиции и переключайте КПП.
+          </p>
+        </div>
+        <div class="text-right">
+          <div class="text-xs text-slate-400">Рекорд</div>
+          <div id="menuBest" class="text-2xl font-extrabold text-amber-400">0</div>
+        </div>
+      </div>
+
+      <!-- Выбор авто -->
+      <div class="mb-6">
+        <div class="text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold">Выберите автомобиль</div>
+        <div id="carGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+      </div>
+
+      <!-- Сложность и управление -->
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-400 mr-1">Сложность:</span>
+          <button data-diff="chill" class="diff-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-600 bg-slate-800">Спокойная</button>
+          <button data-diff="normal" class="diff-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-600 bg-slate-800">Город</button>
+          <button data-diff="hard" class="diff-btn px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-600 bg-slate-800">Преследование</button>
+        </div>
+        <div class="text-xs text-slate-300">
+          <span class="font-bold text-white">WASD / Стрелки</span> — езда • <span class="font-bold text-white">Space</span> — ручник • <span class="font-bold text-white">Z</span> — КПП • <span class="font-bold text-white">I/K</span> — передача
+        </div>
+      </div>
+
+      <button id="btnStart" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base shadow-lg shadow-emerald-500/25 transition">
+        Начать заезд
+      </button>
+    </div>
+  </div>
+
+  <!-- Меню паузы -->
+  <div id="pauseOverlay" class="fixed inset-0 z-30 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass rounded-3xl max-w-md w-full p-6 text-center shadow-2xl">
+      <h2 class="text-2xl font-extrabold mb-2">Пауза</h2>
+      <p id="pauseReason" class="text-sm text-slate-300 mb-6">Заезд приостановлен.</p>
+      <div class="flex flex-col gap-2.5">
+        <button id="btnResume" class="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold transition">
+          Продолжить
+        </button>
+        <button id="btnRepair" class="w-full py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold transition">
+          Починить авто (100%)
+        </button>
+        <button id="btnRestart" class="w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold border border-slate-600 transition">
+          Начать заново
+        </button>
+        <button id="btnToMenu" class="w-full py-2.5 rounded-2xl bg-transparent hover:bg-slate-800/70 text-slate-300 font-semibold border border-slate-700 transition">
+          В гараж
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // --- Константы мира и дорог ---
+      const WORLD_HALF = 2100;
+      const RIVER_Y = 0;
+      const RIVER_HALF_W = 145;
+      const STREETS = [-1680, -1260, -840, -420, 420, 840, 1260, 1680];
+      const BRIDGES = [
+        { x: -1680, y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: -1260, y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: -840,  y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: -420,  y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: 420,   y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: 840,   y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: 1260,  y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 },
+        { x: 1680,  y: RIVER_Y, w: 132, h: RIVER_HALF_W * 2 + 110 }
+      ];
+
+      // 6 разных моделей машин с разными кузовами
+      const CARS = [
+        { id: 'octavia',     name: 'Octavia A7 1.8', bodyType: 'liftback', color: '#0f172a', accent: '#94a3b8', topSpeed: 475, accel: 455, grip: 4.8, len: 43, wid: 20 },
+        { id: 'octavia_rs',  name: 'Octavia RS 2.0', bodyType: 'wagon',    color: '#22c55e', accent: '#dcfce7', topSpeed: 520, accel: 510, grip: 5.2, len: 45, wid: 21 },
+        { id: 'scout',       name: 'Octavia Scout',  bodyType: 'suv',      color: '#f59e0b', accent: '#fef3c7', topSpeed: 455, accel: 435, grip: 5.5, len: 44, wid: 22 },
+        { id: 'golf_r',      name: 'Golf R Mk7.5',   bodyType: 'hatch',    color: '#6366f1', accent: '#e0e7ff', topSpeed: 510, accel: 520, grip: 5.4, len: 39, wid: 20 },
+        { id: 'm3',          name: 'BMW M3 F80',     bodyType: 'coupe',    color: '#f43f5e', accent: '#ffe4e6', topSpeed: 545, accel: 545, grip: 4.9, len: 44, wid: 21 },
+        { id: 'interceptor', name: 'Interceptor V8', bodyType: 'muscle',   color: '#cbd5e1', accent: '#0f172a', topSpeed: 560, accel: 530, grip: 4.6, len: 47, wid: 22 }
+      ];
+
+      const DIFF_CONFIG = {
+        chill:  { policeMax: 1, policeSpeed: 310, policeAccel: 220, damageMult: 0.6 },
+        normal: { policeMax: 3, policeSpeed: 375, policeAccel: 280, damageMult: 1.0 },
+        hard:   { policeMax: 5, policeSpeed: 435, policeAccel: 340, damageMult: 1.35 }
+      };
+
+      // --- Состояние и настройки ---
+      const storageKey = 'city_racing_td_save_v1';
+      let saved = { carId: 'octavia', diff: 'normal', manualGear: false, bestScore: 0 };
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) saved = { ...saved, ...JSON.parse(raw) };
+      } catch (_) {}
+
+      const state = {
+        mode: 'menu', // 'menu' | 'playing' | 'paused'
+        score: 0,
+        wanted: 0,
+        wantedTimer: 0,
+        gear: 1, // -1 = R, 0 = N, 1..5
+        cameraZoom: 1.48,
+        shake: 0,
+        player: null,
+        traffic: [],
+        police: [],
+        particles: [],
+        skids: [],
+        buildings: [],
+        keys: {},
+        touch: { left: false, right: false, gas: false, brake: false },
+        respawnTimer: 0,
+        driftCombo: 0,
+        jumpCooldown: 0,
+        jumpBannerTimer: 0,
+        jumpBonus: 0
+      };
+
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const radarCanvas = document.getElementById('radarCanvas');
+      const radarCtx = radarCanvas.getContext('2d');
+
+      // DOM элементы
+      const hudTop = document.getElementById('hudTop');
+      const hudBottom = document.getElementById('hudBottom');
+      const menuOverlay = document.getElementById('menuOverlay');
+      const pauseOverlay = document.getElementById('pauseOverlay');
+      const hudScore = document.getElementById('hudScore');
+      const hudWanted = document.getElementById('hudWanted');
+      const hudHpText = document.getElementById('hudHpText');
+      const hudHpBar = document.getElementById('hudHpBar');
+      const hudSpeed = document.getElementById('hudSpeed');
+      const hudGear = document.getElementById('hudGear');
+      const btnGearbox = document.getElementById('btnGearbox');
+      const menuBest = document.getElementById('menuBest');
+      const pauseReason = document.getElementById('pauseReason');
+
+      function saveProgress() {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(saved));
+        } catch (_) {}
+      }
+
+      // Генерация кварталов (дома не перекрывают дороги и мосты)
+      function buildCity() {
+        state.buildings = [];
+        const coords = [-2100, ...STREETS, 2100];
+        let seed = 42;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return seed / 4294967296;
+        };
+
+        for (let i = 0; i < coords.length - 1; i++) {
+          for (let j = 0; j < coords.length - 1; j++) {
+            const x0 = coords[i] + 68;
+            const x1 = coords[i + 1] - 68;
+            const y0 = coords[j] + 68;
+            const y1 = coords[j + 1] - 68;
+            const bw = x1 - x0;
+            const bh = y1 - y0;
+            if (bw < 90 || bh < 90) continue;
+
+            // Пропускаем блоки прямо в русле реки
+            const cy = (y0 + y1) * 0.5;
+            if (Math.abs(cy - RIVER_Y) < RIVER_HALF_W + 75) continue;
+
+            const pad = 16 + Math.floor(rand() * 24);
+            state.buildings.push({
+              x: x0 + pad,
+              y: y0 + pad,
+              w: Math.max(50, bw - pad * 2),
+              h: Math.max(50, bh - pad * 2),
+              color: rand() > 0.5 ? '#1e293b' : '#243247',
+              roof: rand() > 0.5 ? '#334155' : '#2b3a4f'
+            });
+          }
+        }
+      }
+
+      function getCarSpec() {
+        return CARS.find(c => c.id === saved.carId) || CARS[0];
+      }
+
+      function createPlayer() {
+        const spec = getCarSpec();
+        return {
+          x: -420,
+          y: 420,
+          vx: 0,
+          vy: 0,
+          angle: -Math.PI / 2,
+          steer: 0,
+          roll: 0,
+          z: 0,
+          vz: 0,
+          airTime: 0,
+          jumpStartX: -420,
+          jumpStartY: 420,
+          hp: 100,
+          hitCooldown: 0,
+          spec
+        };
+      }
+
+      function isOnBridge(x, y) {
+        for (const b of BRIDGES) {
+          if (Math.abs(x - b.x) <= b.w * 0.62 && Math.abs(y - b.y) <= b.h * 0.62) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function isInRiver(x, y, z = 0) {
+        return z <= 1 && Math.abs(y - RIVER_Y) < RIVER_HALF_W - 6 && !isOnBridge(x, y);
+      }
+
+      function addParticles(x, y, count, color, speed = 120) {
+        for (let i = 0; i < count; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = (0.25 + Math.random() * 0.75) * speed;
+          state.particles.push({
+            x, y,
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            life: 0.35 + Math.random() * 0.35,
+            maxLife: 0.7,
+            color,
+            size: 2.5 + Math.random() * 3.5
+          });
+        }
+      }
+
+      function spawnTrafficCar() {
+        const horizontal = Math.random() > 0.5;
+        const street = STREETS[Math.floor(Math.random() * STREETS.length)];
+        const dir = Math.random() > 0.5 ? 1 : -1;
+        const laneOffset = dir * 22;
+        const posAlong = (Math.random() * 2 - 1) * (WORLD_HALF - 180);
+
+        const x = horizontal ? posAlong : street + laneOffset;
+        const y = horizontal ? street + laneOffset : posAlong;
+        if (isInRiver(x, y, 0)) return;
+
+        const colors = ['#64748b', '#94a3b8', '#0ea5e9', '#eab308', '#a855f7', '#10b981'];
+        state.traffic.push({
+          x, y,
+          vx: 0, vy: 0,
+          angle: horizontal ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2),
+          speed: 135 + Math.random() * 75,
+          horizontal,
+          laneCoord: street + laneOffset,
+          dir,
+          len: 40,
+          wid: 20,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          hitCooldown: 0
+        });
+      }
+
+      function spawnPoliceCar() {
+        const p = state.player;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 560 + Math.random() * 220;
+        let x = Math.max(-WORLD_HALF + 120, Math.min(WORLD_HALF - 120, p.x + Math.cos(angle) * dist));
+        let y = Math.max(-WORLD_HALF + 120, Math.min(WORLD_HALF - 120, p.y + Math.sin(angle) * dist));
+        if (isInRiver(x, y, 0)) y = RIVER_Y + RIVER_HALF_W + 80;
+
+        state.police.push({
+          x, y,
+          vx: 0, vy: 0,
+          angle: 0,
+          speed: 180,
+          len: 43,
+          wid: 21,
+          hitCooldown: 0,
+          sirenPhase: Math.random() * Math.PI * 2
+        });
+      }
+
+      function syncTraffic() {
+        while (state.traffic.length < 36) spawnTrafficCar();
+        const diff = DIFF_CONFIG[saved.diff] || DIFF_CONFIG.normal;
+        const targetPolice = state.wanted === 0 ? 0 : Math.min(diff.policeMax, Math.max(1, state.wanted));
+        while (state.police.length < targetPolice) spawnPoliceCar();
+        while (state.police.length > targetPolice) state.police.pop();
+      }
+
+      function resolveBuildingCollision(entity, radius = 18) {
+        for (const b of state.buildings) {
+          const cx = Math.max(b.x, Math.min(entity.x, b.x + b.w));
+          const cy = Math.max(b.y, Math.min(entity.y, b.y + b.h));
+          const dx = entity.x - cx;
+          const dy = entity.y - cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist < radius) {
+            const nx = dist > 0.001 ? dx / dist : 0;
+            const ny = dist > 0.001 ? dy / dist : -1;
+            entity.x = cx + nx * radius;
+            entity.y = cy + ny * radius;
+            const dot = entity.vx * nx + entity.vy * ny;
+            if (dot < 0) {
+              entity.vx -= 1.45 * dot * nx;
+              entity.vy -= 1.45 * dot * ny;
+              if (entity === state.player && entity.hitCooldown <= 0 && Math.abs(dot) > 90) {
+                const dmg = Math.min(18, Math.abs(dot) * 0.045 * (DIFF_CONFIG[saved.diff]?.damageMult || 1));
+                entity.hp = Math.max(0, entity.hp - dmg);
+                entity.hitCooldown = 0.35;
+                state.shake = Math.min(12, Math.abs(dot) * 0.03);
+                addParticles(cx, cy, 7, '#fbbf24', 140);
+              }
+            }
+          }
+        }
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        menuOverlay.classList.toggle('hidden', mode !== 'menu');
+        pauseOverlay.classList.toggle('hidden', mode !== 'paused');
+        pauseOverlay.classList.toggle('flex', mode === 'paused');
+        hudTop.classList.toggle('hidden', mode !== 'playing');
+        hudTop.classList.toggle('flex', mode === 'playing');
+        hudBottom.classList.toggle('hidden', mode !== 'playing');
+        hudBottom.classList.toggle('flex', mode === 'playing');
+      }
+
+      function startRace() {
+        buildCity();
+        state.player = createPlayer();
+        state.traffic = [];
+        state.police = [];
+        state.particles = [];
+        state.skids = [];
+        state.score = 0;
+        state.driftCombo = 0;
+        state.wanted = 0;
+        state.wantedTimer = 0;
+        state.gear = saved.manualGear ? 1 : 1;
+        state.respawnTimer = 0;
+        syncTraffic();
+        updateGearboxLabel();
+        setMode('playing');
+      }
+
+      function updateGearboxLabel() {
+        btnGearbox.textContent = saved.manualGear ? 'КПП: МЕХ (Z)' : 'КПП: АВТО (Z)';
+      }
+
+      function updateHud() {
+        const p = state.player;
+        if (!p) return;
+        const kmh = Math.round(Math.hypot(p.vx, p.vy) * 0.42);
+        hudSpeed.textContent = kmh;
+        hudScore.textContent = Math.floor(state.score);
+        hudWanted.textContent = '★'.repeat(state.wanted) + '☆'.repeat(Math.max(0, 3 - state.wanted));
+        const hpPct = Math.max(0, Math.min(100, Math.round(p.hp)));
+        hudHpText.textContent = `${hpPct}%`;
+        hudHpBar.style.width = `${hpPct}%`;
+        hudHpBar.className = `h-full transition-all duration-150 ${
+          hpPct > 55 ? 'bg-emerald-400' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500'
+        }`;
+        if (saved.manualGear) {
+          hudGear.textContent = state.gear === -1 ? 'R' : state.gear === 0 ? 'N' : String(state.gear);
+        } else {
+          hudGear.textContent = state.gear === -1 ? 'R' : 'D';
+        }
+      }
+
+      function renderGarage() {
+        const grid = document.getElementById('carGrid');
+        grid.innerHTML = '';
+        CARS.forEach(car => {
+          const active = car.id === saved.carId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `text-left p-3 rounded-2xl border transition ${
+            active
+              ? 'border-emerald-400 bg-emerald-500/15'
+              : 'border-slate-700 bg-slate-900/70 hover:border-slate-500'
+          }`;
+          btn.innerHTML = `
+            <div class="flex items-center gap-2 mb-1">
+              <span class="w-3.5 h-3.5 rounded-full inline-block" style="background:${car.color}"></span>
+              <span class="font-bold text-sm">${car.name}</span>
+            </div>
+            <div class="text-[11px] text-slate-400">Макс: ${Math.round(car.topSpeed * 0.42)} км/ч • Сцепление: ${car.grip.toFixed(1)}</div>
+          `;
+          btn.addEventListener('click', () => {
+            saved.carId = car.id;
+            saveProgress();
+            renderGarage();
+          });
+          grid.appendChild(btn);
+        });
+
+        document.querySelectorAll('.diff-btn').forEach(btn => {
+          const isSel = btn.dataset.diff === saved.diff;
+          btn.classList.toggle('bg-sky-500', isSel);
+          btn.classList.toggle('text-slate-950', isSel);
+          btn.classList.toggle('border-sky-400', isSel);
+        });
+        menuBest.textContent = saved.bestScore;
+      }
+
+      function stepPhysics(dt) {
+        if (state.mode !== 'playing') return;
+        const p = state.player;
+        const spec = p.spec;
+        const diff = DIFF_CONFIG[saved.diff] || DIFF_CONFIG.normal;
+
+        if (p.hitCooldown > 0) p.hitCooldown -= dt;
+        if (state.jumpCooldown > 0) state.jumpCooldown -= dt;
+        if (state.jumpBannerTimer > 0) state.jumpBannerTimer -= dt;
+        if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+
+        // Проверка поломки авто
+        if (p.hp <= 0) {
+          state.respawnTimer += dt;
+          if (state.respawnTimer > 1.2) {
+            pauseReason.textContent = 'Машина разбита! Вы можете починить её и продолжить заезд.';
+            setMode('paused');
+            state.respawnTimer = 0;
+          }
+          return;
+        }
+
+        // Ввод (клавиатура + сенсор)
+        const up = state.keys['KeyW'] || state.keys['ArrowUp'] || state.touch.gas;
+        const down = state.keys['KeyS'] || state.keys['ArrowDown'] || state.touch.brake;
+        const left = state.keys['KeyA'] || state.keys['ArrowLeft'] || state.touch.left;
+        const right = state.keys['KeyD'] || state.keys['ArrowRight'] || state.touch.right;
+        const handbrake = !!state.keys['Space'];
+
+        const steerInput = (right ? 1 : 0) - (left ? 1 : 0);
+        const targetSteer = steerInput * 0.52;
+        p.steer += (targetSteer - p.steer) * Math.min(1, dt * (steerInput !== 0 ? 18 : 13));
+
+        const fwdX = Math.cos(p.angle);
+        const fwdY = Math.sin(p.angle);
+        const rightX = -fwdY;
+        const rightY = fwdX;
+
+        let forwardSpeed = p.vx * fwdX + p.vy * fwdY;
+        let lateralSpeed = p.vx * rightX + p.vy * rightY;
+
+        // КПП: автомат или механика
+        let throttle = 0;
+        if (saved.manualGear) {
+          if (state.gear === -1) {
+            throttle = up ? -0.75 : (down ? 0.35 : 0);
+          } else if (state.gear === 0) {
+            throttle = 0;
+          } else {
+            const gearMult = [0, 0.55, 0.72, 0.86, 0.96, 1.05][state.gear] || 1;
+            if (up) throttle = gearMult;
+            if (down) forwardSpeed -= 340 * dt;
+          }
+        } else {
+          if (up) {
+            throttle = 1;
+            state.gear = Math.min(5, Math.max(1, Math.floor(Math.abs(forwardSpeed) / 95) + 1));
+          } else if (down) {
+            if (forwardSpeed > 25) {
+              forwardSpeed -= 520 * dt;
+              state.gear = 1;
+            } else {
+              throttle = -0.65;
+              state.gear = -1;
+            }
+          } else if (Math.abs(forwardSpeed) < 12) {
+            state.gear = 1;
+          }
+        }
+
+        if (p.z <= 1) {
+          forwardSpeed += throttle * spec.accel * dt;
+          const maxFwd = saved.manualGear
+            ? spec.topSpeed * ([0, 0.32, 0.5, 0.68, 0.85, 1.0][state.gear] || 0.5)
+            : spec.topSpeed;
+          forwardSpeed = Math.max(-180, Math.min(maxFwd, forwardSpeed));
+
+          const drag = handbrake ? 2.8 : 0.72;
+          forwardSpeed -= forwardSpeed * Math.min(1, drag * dt);
+
+          const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 65);
+          const turnDir = forwardSpeed >= -8 ? 1 : -1;
+          p.angle += p.steer * 3.9 * speedFactor * turnDir * dt;
+
+          const grip = handbrake ? spec.grip * 0.35 : spec.grip * 1.35;
+          lateralSpeed -= lateralSpeed * Math.min(1, grip * dt);
+
+          // Дрифт: следы покрышек, дым и очки за управляемый занос
+          const slipSpeed = Math.abs(lateralSpeed);
+          const isDrifting = p.z <= 1 && Math.hypot(p.vx, p.vy) > 130 && (slipSpeed > 42 || (handbrake && Math.abs(steerInput) > 0 && Math.hypot(p.vx, p.vy) > 150));
+          if (isDrifting) {
+            state.driftCombo += dt * (slipSpeed * 0.25 + (handbrake ? 14 : 6));
+            state.score += dt * (slipSpeed * 0.18 + (handbrake ? 18 : 8));
+            if (state.score > saved.bestScore) {
+              saved.bestScore = Math.floor(state.score);
+            }
+            const rearX = p.x - Math.cos(p.angle) * (spec.len * 0.3);
+            const rearY = p.y - Math.sin(p.angle) * (spec.len * 0.3);
+            const rx = -Math.sin(p.angle) * (spec.wid * 0.42);
+            const ry = Math.cos(p.angle) * (spec.wid * 0.42);
+            state.skids.push({ x1: rearX + rx, y1: rearY + ry, x2: rearX - rx, y2: rearY - ry, life: 3.5 });
+            if (state.skids.length > 360) state.skids.shift();
+            if (Math.random() < 0.55) {
+              addParticles(rearX + (Math.random() > 0.5 ? rx : -rx), rearY + (Math.random() > 0.5 ? ry : -ry), 1, '#cbd5e1', 45);
+            }
+          } else if (state.driftCombo > 0) {
+            state.driftCombo = Math.max(0, state.driftCombo - dt * 35);
+          }
+
+          // Прыжок с моста при скорости от 160 км/ч (160 / 0.42 ≈ 381 ед/с)
+          const onBridge = isOnBridge(p.x, p.y);
+          const kmhNow = Math.hypot(p.vx, p.vy) * 0.42;
+          const nearBridgeLip = onBridge && Math.abs(p.y - RIVER_Y) < RIVER_HALF_W + 45 && Math.abs(forwardSpeed) > 100;
+          if (nearBridgeLip && state.jumpCooldown <= 0 && kmhNow >= 160) {
+            p.vz = 215;
+            p.z = 2;
+            p.airTime = 0.01;
+            p.jumpStartX = p.x;
+            p.jumpStartY = p.y;
+            state.jumpCooldown = 1.1;
+            state.shake = 6;
+            addParticles(p.x, p.y, 14, '#fef08a', 150);
+          }
+        } else {
+          // Полёт над рекой
+          p.vz -= 330 * dt;
+          p.z += p.vz * dt;
+          p.airTime += dt;
+          if (p.z <= 0) {
+            p.z = 0;
+            p.vz = 0;
+            if (isInRiver(p.x, p.y, p.z)) {
+              addParticles(p.x, p.y, 24, '#38bdf8', 220);
+              state.shake = 14;
+              p.hp = 0;
+              p.vx = 0;
+              p.vy = 0;
+              pauseReason.textContent = 'Вы ушли под воду! Почините авто, чтобы продолжить заезд.';
+              setMode('paused');
+              updateHud();
+              return;
+            }
+            const distJump = Math.hypot(p.x - p.jumpStartX, p.y - p.jumpStartY);
+            const bonus = Math.max(150, Math.round(distJump * 0.65));
+            state.score += bonus;
+            if (state.score > saved.bestScore) saved.bestScore = Math.floor(state.score);
+            state.jumpBonus = bonus;
+            state.jumpBannerTimer = 1.6;
+            state.shake = 7;
+            addParticles(p.x, p.y, 12, '#e2e8f0', 130);
+            p.airTime = 0;
+          }
+        }
+
+        // Переводим локальные скорости обратно в мировые (иначе пропадал разгон и торможение)
+        const nFwdX = Math.cos(p.angle);
+        const nFwdY = Math.sin(p.angle);
+        const nRightX = -nFwdY;
+        const nRightY = nFwdX;
+        p.vx = nFwdX * forwardSpeed + nRightX * lateralSpeed;
+        p.vy = nFwdY * forwardSpeed + nRightY * lateralSpeed;
+
+        // Плавный крен кузова в поворотах/заносах
+        const targetRoll = Math.max(-1, Math.min(1, (lateralSpeed / 140) * 0.6 + p.steer * 0.35));
+        p.roll += (targetRoll - p.roll) * Math.min(1, dt * 10);
+
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+
+        // Границы карты
+        const bound = WORLD_HALF - 32;
+        if (p.x < -bound) { p.x = -bound; p.vx = Math.abs(p.vx) * 0.4; }
+        if (p.x > bound)  { p.x = bound;  p.vx = -Math.abs(p.vx) * 0.4; }
+        if (p.y < -bound) { p.y = -bound; p.vy = Math.abs(p.vy) * 0.4; }
+        if (p.y > bound)  { p.y = bound;  p.vy = -Math.abs(p.vy) * 0.4; }
+
+        // Проверка падения в реку вне мостов
+        if (p.z <= 1 && isInRiver(p.x, p.y, p.z)) {
+          addParticles(p.x, p.y, 26, '#38bdf8', 220);
+          state.shake = 14;
+          p.hp = 0;
+          p.vx = 0;
+          p.vy = 0;
+          pauseReason.textContent = 'Вы съехали в реку! Почините авто, чтобы продолжить заезд.';
+          setMode('paused');
+          updateHud();
+          return;
+        }
+
+        if (p.z <= 1) {
+          resolveBuildingCollision(p, 17);
+        }
+
+        // Очки за движение и рост розыска
+        const spd = Math.hypot(p.vx, p.vy);
+        if (spd > 140) {
+          state.score += dt * (spd * 0.06);
+          if (state.score > saved.bestScore) {
+            saved.bestScore = Math.floor(state.score);
+          }
+        }
+        if (state.wanted > 0) {
+          state.wantedTimer += dt;
+          if (state.wantedTimer > 28 && state.wanted > 1) {
+            state.wanted--;
+            state.wantedTimer = 0;
+          }
+        }
+
+        // Обновление трафика
+        for (let i = 0; i < state.traffic.length; i++) {
+          const t = state.traffic[i];
+          if (t.hitCooldown > 0) t.hitCooldown -= dt;
+
+          // Удержание своей полосы
+          const laneErr = t.horizontal ? (t.laneCoord - t.y) : (t.laneCoord - t.x);
+          const targetAngle = t.horizontal
+            ? (t.dir > 0 ? Math.max(-0.25, Math.min(0.25, laneErr * 0.02)) : Math.PI + Math.max(-0.25, Math.min(0.25, laneErr * 0.02)))
+            : (t.dir > 0 ? Math.PI / 2 + Math.max(-0.25, Math.min(0.25, laneErr * 0.02)) : -Math.PI / 2 + Math.max(-0.25, Math.min(0.25, laneErr * 0.02)));
+
+          // Дистанция до машины впереди
+          let speedFactor = 1;
+          for (let j = 0; j < state.traffic.length; j++) {
+            if (i === j) continue;
+            const o = state.traffic[j];
+            const d = Math.hypot(o.x - t.x, o.y - t.y);
+            if (d < 72) speedFactor = Math.min(speedFactor, 0.25);
+          }
+
+          t.angle = targetAngle;
+          t.vx = Math.cos(t.angle) * t.speed * speedFactor;
+          t.vy = Math.sin(t.angle) * t.speed * speedFactor;
+          t.x += t.vx * dt;
+          t.y += t.vy * dt;
+
+          if (Math.abs(t.x) > WORLD_HALF - 40 || Math.abs(t.y) > WORLD_HALF - 40) {
+            state.traffic.splice(i, 1);
+            i--;
+            continue;
+          }
+
+          // Столкновение с игроком
+          const dx = p.x - t.x;
+          const dy = p.y - t.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 34 && p.z <= 1) {
+            const nx = dx / (dist || 1);
+            const ny = dy / (dist || 1);
+            p.x += nx * (34 - dist) * 0.7;
+            p.y += ny * (34 - dist) * 0.7;
+            p.vx += nx * 160;
+            p.vy += ny * 160;
+            if (t.hitCooldown <= 0) {
+              t.hitCooldown = 0.6;
+              state.wanted = Math.min(3, state.wanted + 1);
+              state.wantedTimer = 0;
+              if (p.hitCooldown <= 0) {
+                p.hp = Math.max(0, p.hp - 6 * diff.damageMult);
+                p.hitCooldown = 0.4;
+              }
+              addParticles(t.x, t.y, 8, '#f97316', 140);
+            }
+          }
+        }
+
+        // Обновление полиции (с кулдауном после удара, без бесконечного прилипания)
+        for (const c of state.police) {
+          if (c.hitCooldown > 0) c.hitCooldown -= dt;
+          c.sirenPhase += dt * 11;
+
+          const dx = p.x - c.x;
+          const dy = p.y - c.y;
+          const dist = Math.hypot(dx, dy);
+          const desiredAngle = c.hitCooldown > 0 ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx);
+
+          let diffA = desiredAngle - c.angle;
+          while (diffA > Math.PI) diffA -= Math.PI * 2;
+          while (diffA < -Math.PI) diffA += Math.PI * 2;
+          c.angle += diffA * Math.min(1, dt * 3.8);
+
+          const targetSpd = c.hitCooldown > 0 ? 150 : Math.min(diff.policeSpeed, Math.max(170, dist * 0.85));
+          c.speed += (targetSpd - c.speed) * Math.min(1, dt * (diff.policeAccel / 140));
+          c.vx = Math.cos(c.angle) * c.speed;
+          c.vy = Math.sin(c.angle) * c.speed;
+          c.x += c.vx * dt;
+          c.y += c.vy * dt;
+
+          if (isInRiver(c.x, c.y, 0)) {
+            const side = c.y >= RIVER_Y ? 1 : -1;
+            c.y = RIVER_Y + side * (RIVER_HALF_W + 24);
+          }
+          resolveBuildingCollision(c, 18);
+
+          if (dist < 36 && c.hitCooldown <= 0 && p.z <= 1) {
+            c.hitCooldown = 1.15;
+            const nx = dx / (dist || 1);
+            const ny = dy / (dist || 1);
+            p.vx += nx * 210;
+            p.vy += ny * 210;
+            c.vx -= nx * 220;
+            c.vy -= ny * 220;
+            if (p.hitCooldown <= 0) {
+              p.hp = Math.max(0, p.hp - 11 * diff.damageMult);
+              p.hitCooldown = 0.65;
+              state.shake = 9;
+              addParticles(p.x, p.y, 10, '#ef4444', 160);
+            }
+          }
+        }
+
+        // Обновление частиц
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+          const pt = state.particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.life -= dt;
+          if (pt.life <= 0) state.particles.splice(i, 1);
+        }
+
+        // Плавный динамический зум: ближе в городе, чуть шире на скорости
+        const speedRatio = Math.min(1, Math.hypot(p.vx, p.vy) / (spec.topSpeed || 500));
+        const targetZoom = 1.56 - speedRatio * 0.24 - p.z * 0.0018;
+        state.cameraZoom += (targetZoom - state.cameraZoom) * Math.min(1, dt * 4.5);
+
+        syncTraffic();
+        updateHud();
+      }
+
+      function drawCar(x, y, angle, len, wid, color, accent, steer = 0, roll = 0, isPolice = false, siren = 0, bodyType = 'sedan') {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angle);
+
+        // Тень под авто
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(3.5, 4.5, len * 0.54, wid * 0.54, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Колёса с дисками и протектором (передние поворачиваются)
+        const wheelPositions = [
+          { wx: len * 0.29, wy: -wid * 0.51, front: true },
+          { wx: len * 0.29, wy:  wid * 0.51, front: true },
+          { wx: -len * 0.29, wy: -wid * 0.51, front: false },
+          { wx: -len * 0.29, wy:  wid * 0.51, front: false }
+        ];
+        for (const w of wheelPositions) {
+          ctx.save();
+          ctx.translate(w.wx, w.wy);
+          if (w.front) ctx.rotate(steer);
+          ctx.fillStyle = '#090d16';
+          ctx.beginPath();
+          ctx.roundRect(-7.2, -3.1, 14.4, 6.2, 2.2);
+          ctx.fill();
+          ctx.fillStyle = '#cbd5e1';
+          ctx.beginPath();
+          ctx.roundRect(-3.4, -1.3, 6.8, 2.6, 1.2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Кузов с лёгким креном и детализацией
+        ctx.save();
+        ctx.translate(0, roll * 1.6);
+
+        // Градиент кузова для объёма
+        const grad = ctx.createLinearGradient(0, -wid * 0.5, 0, wid * 0.5);
+        grad.addColorStop(0, color);
+        grad.addColorStop(0.5, '#f8fafc');
+        grad.addColorStop(1, color);
+
+        // Контур кузова с колёсными арками
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.48, -wid * 0.36);
+        ctx.quadraticCurveTo(-len * 0.52, 0, -len * 0.48, wid * 0.36);
+        ctx.lineTo(-len * 0.38, wid * 0.48);
+        ctx.lineTo(-len * 0.20, wid * 0.48);
+        ctx.quadraticCurveTo(-len * 0.29, wid * 0.33, -len * 0.38, wid * 0.48);
+        ctx.lineTo(len * 0.18, wid * 0.48);
+        ctx.quadraticCurveTo(len * 0.29, wid * 0.33, len * 0.40, wid * 0.48);
+        ctx.lineTo(len * 0.49, wid * 0.35);
+        ctx.quadraticCurveTo(len * 0.54, 0, len * 0.49, -wid * 0.35);
+        ctx.lineTo(len * 0.40, -wid * 0.48);
+        ctx.quadraticCurveTo(len * 0.29, -wid * 0.33, len * 0.18, -wid * 0.48);
+        ctx.lineTo(-len * 0.20, -wid * 0.48);
+        ctx.closePath();
+        ctx.fill();
+
+        // Объёмный блик по капоту и крыльям
+        ctx.globalAlpha = 0.22;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(-len * 0.45, -wid * 0.42, len * 0.9, wid * 0.84, 7);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        // Решётка радиатора и воздухозаборники спереди
+        ctx.fillStyle = '#090d16';
+        ctx.beginPath();
+        ctx.roundRect(len * 0.44, -wid * 0.27, 4.5, wid * 0.54, 2);
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(len * 0.45, -wid * 0.14, 2.5, wid * 0.28);
+
+        // Лобовое и заднее стекло + боковые окна
+        const glassFront = bodyType === 'coupe' ? len * 0.24 : len * 0.20;
+        const glassRear  = bodyType === 'wagon' || bodyType === 'suv' || bodyType === 'hatch' ? -len * 0.36 : -len * 0.29;
+        ctx.fillStyle = '#0b1324';
+        ctx.beginPath();
+        ctx.roundRect(glassRear, -wid * 0.38, glassFront - glassRear, wid * 0.76, 5);
+        ctx.fill();
+
+        // Блик на стёклах
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(glassFront - 2, -wid * 0.32);
+        ctx.lineTo(glassFront - 7, wid * 0.32);
+        ctx.stroke();
+
+        // Крыша / люк / полосы
+        if (bodyType === 'muscle') {
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          ctx.roundRect(-len * 0.47, -wid * 0.12, len * 0.94, wid * 0.24, 3);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.roundRect(glassRear + 6, -wid * 0.30, (glassFront - glassRear) - 14, wid * 0.60, 4);
+          ctx.fill();
+
+          // Панорамный люк
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+          ctx.beginPath();
+          ctx.roundRect(-len * 0.06, -wid * 0.18, len * 0.18, wid * 0.36, 2.5);
+          ctx.fill();
+        }
+
+        // Рейлинги на крыше для универсала и кроссовера
+        if (bodyType === 'wagon' || bodyType === 'suv') {
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(-len * 0.36, -wid * 0.34);
+          ctx.lineTo(len * 0.16, -wid * 0.34);
+          ctx.moveTo(-len * 0.36,  wid * 0.34);
+          ctx.lineTo(len * 0.16,  wid * 0.34);
+          ctx.stroke();
+        }
+
+        // Спойлер и задние фонари
+        if (bodyType === 'coupe' || color === '#22c55e') {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.roundRect(-len * 0.52, -wid * 0.40, 5.2, wid * 0.80, 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.roundRect(-len * 0.49, -wid * 0.39, 3.2, wid * 0.24, 1.5);
+        ctx.roundRect(-len * 0.49,  wid * 0.15, 3.2, wid * 0.24, 1.5);
+        ctx.fill();
+
+        // Передние фары
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.roundRect(len * 0.44, -wid * 0.39, 4.2, wid * 0.22, 1.8);
+        ctx.roundRect(len * 0.44,  wid * 0.17, 4.2, wid * 0.22, 1.8);
+        ctx.fill();
+
+        // Мигалка полиции
+        if (isPolice) {
+          const redOn = Math.sin(siren) > 0;
+          ctx.fillStyle = redOn ? '#ef4444' : '#3b82f6';
+          ctx.beginPath();
+          ctx.roundRect(-3.8, -wid * 0.28, 7.6, wid * 0.28, 2.5);
+          ctx.fill();
+          ctx.fillStyle = redOn ? '#3b82f6' : '#ef4444';
+          ctx.beginPath();
+          ctx.roundRect(-3.8, 0, 7.6, wid * 0.28, 2.5);
+          ctx.fill();
+        }
+        ctx.restore();
+        ctx.restore();
+      }
+
+      function renderScene() {
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const p = state.player || createPlayer();
+        const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+        const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake : 0;
+
+        ctx.save();
+        ctx.translate(w * 0.5 + shakeX, h * 0.5 + shakeY);
+        ctx.scale(state.cameraZoom, state.cameraZoom);
+        ctx.translate(-p.x, -p.y);
+
+        // Земля и река
+        ctx.fillStyle = '#14532d';
+        ctx.fillRect(-WORLD_HALF, -WORLD_HALF, WORLD_HALF * 2, WORLD_HALF * 2);
+
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(-WORLD_HALF, RIVER_Y - RIVER_HALF_W, WORLD_HALF * 2, RIVER_HALF_W * 2);
+
+        // Дороги
+        ctx.fillStyle = '#1e293b';
+        for (const s of STREETS) {
+          ctx.fillRect(-WORLD_HALF, s - 56, WORLD_HALF * 2, 112);
+          ctx.fillRect(s - 56, -WORLD_HALF, 112, WORLD_HALF * 2);
+        }
+
+        // Разделительная разметка
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([18, 18]);
+        for (const s of STREETS) {
+          ctx.beginPath();
+          ctx.moveTo(-WORLD_HALF, s);
+          ctx.lineTo(WORLD_HALF, s);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(s, -WORLD_HALF);
+          ctx.lineTo(s, WORLD_HALF);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Мосты
+        for (const b of BRIDGES) {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(b.x - b.w * 0.5, b.y - b.h * 0.5, b.w, b.h);
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(b.x - b.w * 0.5 + 3, b.y - b.h * 0.5 + 3, b.w - 6, b.h - 6);
+        }
+
+        // Следы дрифта на асфальте
+        ctx.lineWidth = 4;
+        for (const s of state.skids) {
+          ctx.strokeStyle = `rgba(15, 23, 42, ${Math.min(0.65, s.life * 0.2)})`;
+          ctx.beginPath();
+          ctx.moveTo(s.x1, s.y1);
+          ctx.lineTo(s.x2, s.y2);
+          ctx.stroke();
+        }
+
+        // Трафик
+        for (const t of state.traffic) {
+          drawCar(t.x, t.y, t.angle, t.len, t.wid, t.color, '#e2e8f0', 0, 0, false, 0, 'sedan');
+        }
+
+        // Полиция
+        for (const c of state.police) {
+          drawCar(c.x, c.y, c.angle, c.len, c.wid, '#f8fafc', '#1d4ed8', 0, 0, true, c.sirenPhase, 'sedan');
+        }
+
+        // Игрок (с эффектом высоты при прыжке с моста)
+        const scaleZ = 1 + p.z * 0.0045;
+        if (p.z > 1) {
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + 10, p.spec.len * 0.45, p.spec.wid * 0.45, p.angle, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y - p.z * 0.42);
+        ctx.scale(scaleZ, scaleZ);
+        drawCar(0, 0, p.angle, p.spec.len, p.spec.wid, p.spec.color, p.spec.accent, p.steer, p.roll, false, 0, p.spec.bodyType);
+        ctx.restore();
+
+        // Частицы
+        for (const pt of state.particles) {
+          ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // Здания
+        for (const b of state.buildings) {
+          ctx.fillStyle = b.color;
+          ctx.fillRect(b.x, b.y, b.w, b.h);
+          ctx.fillStyle = b.roof;
+          ctx.fillRect(b.x + 8, b.y + 8, b.w - 16, b.h - 16);
+        }
+
+        ctx.restore();
+
+        // Компактная надпись при успешном прыжке через мост
+        if (state.jumpBannerTimer > 0 && state.mode === 'playing') {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, state.jumpBannerTimer);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.beginPath();
+          ctx.roundRect(w * 0.5 - 125, 76, 250, 34, 12);
+          ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '700 14px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`ПРЫЖОК ЧЕРЕЗ МОСТ +${state.jumpBonus}`, w * 0.5, 93);
+          ctx.restore();
+        }
+
+        // Мини-радар
+        renderRadar(p);
+      }
+
+      function renderRadar(p) {
+        const rw = radarCanvas.width;
+        const rh = radarCanvas.height;
+        const r = Math.min(rw, rh) * 0.5;
+        if (r - 2 <= 0) return;
+
+        radarCtx.clearRect(0, 0, rw, rh);
+        radarCtx.save();
+        radarCtx.beginPath();
+        radarCtx.arc(r, r, r - 2, 0, Math.PI * 2);
+        radarCtx.clip();
+
+        radarCtx.fillStyle = '#0f172a';
+        radarCtx.fillRect(0, 0, rw, rh);
+
+        const scale = (r - 6) / WORLD_HALF;
+        radarCtx.fillStyle = '#0284c7';
+        radarCtx.fillRect(0, r + (RIVER_Y - RIVER_HALF_W) * scale, rw, RIVER_HALF_W * 2 * scale);
+
+        for (const t of state.traffic) {
+          radarCtx.fillStyle = '#94a3b8';
+          radarCtx.fillRect(r + t.x * scale - 1.5, r + t.y * scale - 1.5, 3, 3);
+        }
+        for (const c of state.police) {
+          radarCtx.fillStyle = '#ef4444';
+          radarCtx.beginPath();
+          radarCtx.arc(r + c.x * scale, r + c.y * scale, 3, 0, Math.PI * 2);
+          radarCtx.fill();
+        }
+        radarCtx.fillStyle = '#22c55e';
+        radarCtx.beginPath();
+        radarCtx.arc(r + p.x * scale, r + p.y * scale, 3.8, 0, Math.PI * 2);
+        radarCtx.fill();
+
+        radarCtx.restore();
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+      }
+
+      // --- События ---
+      window.addEventListener('resize', resize);
+      window.addEventListener('keydown', e => {
+        state.keys[e.code] = true;
+        if (e.code === 'KeyZ') {
+          saved.manualGear = !saved.manualGear;
+          saveProgress();
+          updateGearboxLabel();
+        }
+        if (e.code === 'KeyI' && saved.manualGear) {
+          state.gear = Math.min(5, state.gear + 1);
+        }
+        if (e.code === 'KeyK' && saved.manualGear) {
+          state.gear = Math.max(-1, state.gear - 1);
+        }
+        if ((e.code === 'KeyP' || e.code === 'Escape') && state.mode !== 'menu') {
+          pauseReason.textContent = 'Заезд приостановлен.';
+          setMode(state.mode === 'playing' ? 'paused' : 'playing');
+        }
+      });
+      window.addEventListener('keyup', e => {
+        state.keys[e.code] = false;
+      });
+
+      document.querySelectorAll('[data-touch]').forEach(btn => {
+        const k = btn.dataset.touch;
+        const setT = v => { state.touch[k] = v; };
+        btn.addEventListener('pointerdown', () => setT(true));
+        btn.addEventListener('pointerup', () => setT(false));
+        btn.addEventListener('pointerleave', () => setT(false));
+        btn.addEventListener('pointercancel', () => setT(false));
+      });
+
+      document.querySelectorAll('.diff-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          saved.diff = btn.dataset.diff;
+          saveProgress();
+          renderGarage();
+        });
+      });
+
+      document.getElementById('btnStart').addEventListener('click', startRace);
+      document.getElementById('btnPause').addEventListener('click', () => {
+        pauseReason.textContent = 'Заезд приостановлен.';
+        setMode('paused');
+      });
+      document.getElementById('btnResume').addEventListener('click', () => {
+        if (state.player && state.player.hp <= 0) state.player.hp = 100;
+        setMode('playing');
+      });
+      document.getElementById('btnRepair').addEventListener('click', () => {
+        if (state.player) {
+          state.player.hp = 100;
+          state.player.vx = 0;
+          state.player.vy = 0;
+        }
+        setMode('playing');
+      });
+      document.getElementById('btnRestart').addEventListener('click', startRace);
+      document.getElementById('btnToMenu').addEventListener('click', () => {
+        renderGarage();
+        setMode('menu');
+      });
+      btnGearbox.addEventListener('click', () => {
+        saved.manualGear = !saved.manualGear;
+        saveProgress();
+        updateGearboxLabel();
+      });
+      document.getElementById('btnGearUp').addEventListener('click', () => {
+        saved.manualGear = true;
+        state.gear = Math.min(5, state.gear + 1);
+        updateGearboxLabel();
+      });
+      document.getElementById('btnGearDown').addEventListener('click', () => {
+        saved.manualGear = true;
+        state.gear = Math.max(-1, state.gear - 1);
+        updateGearboxLabel();
+      });
+
+      // Запуск
+      resize();
+      buildCity();
+      state.player = createPlayer();
+      renderGarage();
+      setMode('menu');
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        stepPhysics(dt);
+        renderScene();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
